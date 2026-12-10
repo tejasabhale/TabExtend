@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.tabextend.receiver'
+    compileSdk 33
+
+    defaultConfig {
+        applicationId "com.tabextend.receiver"
+        minSdk 16
+        targetSdk 33
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("TABEXTEND_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("TABEXTEND_KEYSTORE_PASSWORD") ?: ""
+                keyAlias System.getenv("TABEXTEND_KEY_ALIAS") ?: ""
+                keyPassword System.getenv("TABEXTEND_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            def ksPath = System.getenv("TABEXTEND_KEYSTORE_PATH")
+            if (ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    // Intentionally zero external/AndroidX dependencies for strict API 16 (Android 4.1.2) compatibility.
+}

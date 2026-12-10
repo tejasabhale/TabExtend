@@ -1,0 +1,48 @@
+name: Build Windows Host (C++17)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake (Windows 10 x64)
+        run: |
+          cmake -S windows -B windows/build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build TabExtend.exe (Release)
+        run: |
+          cmake --build windows/build --config Release --parallel
+
+      - name: Stage artifacts to dist/windows
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+          Copy-Item "windows/build/Release/TabExtend.exe" "dist/windows/TabExtend.exe" -Force
+          Copy-Item "protocol/protocol-spec.md" "dist/windows/protocol-spec.md" -Force
+          Copy-Item "scripts/*.ps1" "dist/windows/" -Force
+          Get-ChildItem dist/windows
+
+      - name: Upload Windows Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tabextend-windows-x64
+          path: dist/windows/
+          if-no-files-found: error
+
+      - name: Dump CMake logs on failure
+        if: failure()
+        run: |
+          Get-ChildItem -Path windows/build -Recurse -Filter "*.log" | ForEach-Object {
+            Write-Host "=== $($_.FullName) ==="
+            Get-Content $_.FullName -Tail 80
+          }

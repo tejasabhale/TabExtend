@@ -1,0 +1,57 @@
+# Build outputs
+windows/build/
+windows/driver/x64/
+windows/driver/Debug/
+windows/driver/Release/
+android/.gradle/
+android/app/build/
+android/build/
+dist/windows/*
+!dist/windows/.gitkeep
+dist/android/*
+!dist/android/.gitkeep
+dist/driver/*
+!dist/driver/.gitkeep
+
+# Compiled / intermediate artifacts
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.tlog
+*.exe
+*.dll
+*.apk
+*.aab
+*.cat
+
+# Local SDK paths & IDE files
+local.properties
+.idea/
+*.iml
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Signing keys & sensitive credentials
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+.env
+.env.*
+*secret*
+*credential*
+key.properties
+
+# Temporary & runtime files
+*.log
+*.ini
+*.tmp
+Thumbs.db
+.DS_Store

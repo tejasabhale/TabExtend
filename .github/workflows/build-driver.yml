@@ -1,0 +1,74 @@
+name: Build Windows Virtual Display Driver (IddCx 1.5)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-driver:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Install Windows Driver Kit (WDK) if missing
+        id: wdk
+        run: |
+          $kitsInc = "C:\Program Files (x86)\Windows Kits\10\Include"
+          function Find-WdkVersion {
+            if (-not (Test-Path $kitsInc)) { return $null }
+            return Get-ChildItem $kitsInc -Directory |
+              Where-Object { Test-Path (Join-Path $_.FullName "um\iddcx\1.5\iddcx.h") } |
+              Sort-Object Name -Descending |
+              Select-Object -First 1 -ExpandProperty Name
+          }
+
+          $ver = Find-WdkVersion
+          if (-not $ver) {
+            Write-Host "Downloading WDK installer..."
+            $wdkUrl = "https://go.microsoft.com/fwlink/?linkid=2249371"
+            $installer = "$env:TEMP\wdksetup.exe"
+            Invoke-WebRequest -Uri $wdkUrl -OutFile $installer
+            $proc = Start-Process -FilePath $installer -ArgumentList "/features", "OptionId.WindowsDriverKitComplete", "/q", "/norestart" -Wait -PassThru
+            Write-Host "WDK installer exited with code $($proc.ExitCode)"
+            $ver = Find-WdkVersion
+          }
+
+          if (-not $ver) {
+            Write-Error "Failed to locate IddCx 1.5 headers after WDK setup."
+            exit 1
+          }
+          Write-Host "Using WDK WindowsTargetPlatformVersion: $ver"
+          "sdk_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build TabExtendIdd Driver (Release x64, IddCx 1.5)
+        run: |
+          msbuild windows/driver/TabExtendIdd.vcxproj `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:WindowsTargetPlatformVersion=${{ steps.wdk.outputs.sdk_version }} `
+            /m /v:normal
+
+      - name: Stage Driver Package to dist/driver
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/driver | Out-Null
+          Get-ChildItem -Path windows/driver -Recurse -Include *.dll,*.inf,*.cat | ForEach-Object {
+            Copy-Item $_.FullName -Destination dist/driver/ -Force
+          }
+          Copy-Item "docs/driver-installation.md" "dist/driver/driver-installation.md" -Force
+          Get-ChildItem dist/driver
+
+      - name: Upload Driver Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tabextend-driver-iddcx15-x64
+          path: dist/driver/
+          if-no-files-found: error

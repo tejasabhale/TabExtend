@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TabExtend</string>
+    <string name="state_waiting">Waiting for USB / Wi-Fi connection…</string>
+    <string name="state_connected">Connected to Windows host</string>
+    <string name="state_receiving">Receiving extended display</string>
+    <string name="state_reconnecting">Connection lost. Reconnecting…</string>
+    <string name="state_error">Decoder or connection error</string>
+</resources>
