@@ -89,9 +89,14 @@ jobs:
         run: |
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=TabExtendTestCI" -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddDays(7)
           $pfxPath = Join-Path $env:TEMP "TabExtendTestCI.pfx"
+          $cerPath = Join-Path $env:TEMP "TabExtendTestCI.cer"
           $pwd = ConvertTo-SecureString -String "TabExtendCI" -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
-          Import-Certificate -FilePath (Export-Certificate -Cert $cert -FilePath "$env:TEMP\TabExtendTestCI.cer").FullName -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+          # WDK TestSign looks in PrivateCertStore by default
+          Import-PfxCertificate -FilePath $pfxPath -Password $pwd -CertStoreLocation "Cert:\CurrentUser\PrivateCertStore" | Out-Null
+          Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
+          Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\LocalMachine\TrustedPublisher" | Out-Null
           Write-Host "Created CI test certificate thumbprint: $($cert.Thumbprint)"
           "thumbprint=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
@@ -104,6 +109,7 @@ jobs:
             /p:WDKContentRoot="${{ steps.wdk.outputs.kits_root }}\" `
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
             /p:TestCertificate="${{ steps.cert.outputs.thumbprint }}" `
+            /p:FileDigestAlgorithm=sha256 `
             /m /v:normal
 
       - name: Verify Desktop INF with InfVerif
