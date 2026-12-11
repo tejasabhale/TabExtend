@@ -33,6 +33,7 @@ target_link_libraries(tabextend_core PUBLIC
     mfuuid
     mfreadwrite
     evr
+    strmiids
     ws2_32
     dwmapi
     shlwapi
