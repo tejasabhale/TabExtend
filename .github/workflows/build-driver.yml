@@ -20,10 +20,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up MSBuild
+      - name: Set up 64-bit MSBuild
         uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
 
-      - name: Install and verify Windows Driver Kit (WDK) for IddCx 1.5
+      - name: Install and inspect Windows Driver Kit (WDK)
         id: wdk
         run: |
           $kitsRoot = "C:\Program Files (x86)\Windows Kits\10"
@@ -31,20 +33,47 @@ jobs:
           $kitsLib = Join-Path $kitsRoot "Lib"
           $kitsTools = Join-Path $kitsRoot "Tools"
 
-          function Find-WdkVersion {
-            if (-not (Test-Path $kitsInc)) { return $null }
-            return Get-ChildItem $kitsInc -Directory |
-              Where-Object {
-                (Test-Path (Join-Path $_.FullName "um\iddcx\1.5\iddcx.h")) -and
-                (Test-Path (Join-Path $kitsLib "$($_.Name)\um\x64\iddcx\1.5\iddcxstub.lib"))
-              } |
-              Sort-Object Name -Descending |
-              Select-Object -First 1 -ExpandProperty Name
+          function Find-WdkComponents {
+            if (-not (Test-Path $kitsInc) -or -not (Test-Path $kitsLib)) { return $null }
+
+            $headers = Get-ChildItem -Path $kitsInc -Filter "iddcx.h" -Recurse -File -ErrorAction SilentlyContinue
+            $libs = Get-ChildItem -Path $kitsLib -Filter "iddcxstub.lib" -Recurse -File -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\um\\x64\\' }
+
+            if (-not $headers -or -not $libs) { return $null }
+
+            # Prefer 1.5 header if versioned subfolder exists, else standard um\iddcx.h
+            $selectedHeader = $headers | Where-Object { $_.FullName -match '\\iddcx\\1\.5\\iddcx\.h$' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $selectedHeader) {
+              $selectedHeader = $headers | Sort-Object FullName -Descending | Select-Object -First 1
+            }
+
+            $relInc = $selectedHeader.FullName.Substring($kitsInc.Length).TrimStart("\")
+            $ver = $relInc.Split("\")[0]
+
+            # Match x64 iddcxstub.lib for the same SDK/WDK version
+            $selectedLib = $libs | Where-Object { $_.FullName -like "*\$ver\*" -and $_.FullName -match '\\iddcx\\1\.5\\' } | Select-Object -First 1
+            if (-not $selectedLib) {
+              $selectedLib = $libs | Where-Object { $_.FullName -like "*\$ver\*" } | Select-Object -First 1
+            }
+            if (-not $selectedLib) {
+              $selectedLib = $libs | Sort-Object FullName -Descending | Select-Object -First 1
+            }
+
+            if (-not $selectedLib) { return $null }
+
+            return @{
+              Version = $ver
+              IncludeDir = $selectedHeader.DirectoryName
+              LibDir = $selectedLib.DirectoryName
+              HeaderPath = $selectedHeader.FullName
+              LibPath = $selectedLib.FullName
+            }
           }
 
-          $ver = Find-WdkVersion
-          if (-not $ver) {
-            Write-Host "Downloading WDK installer..."
+          $wdkInfo = Find-WdkComponents
+          if (-not $wdkInfo) {
+            Write-Host "WDK IddCx components not preinstalled. Installing WDK..."
             $wdkUrl = "https://go.microsoft.com/fwlink/?linkid=2249371"
             $installer = Join-Path $env:TEMP "wdksetup.exe"
             Invoke-WebRequest -Uri $wdkUrl -OutFile $installer
@@ -54,40 +83,46 @@ jobs:
             if ($proc.ExitCode -ne 0) {
               throw "WDK installer failed with exit code $($proc.ExitCode)."
             }
-
-            $ver = Find-WdkVersion
+            $wdkInfo = Find-WdkComponents
           }
 
-          if (-not $ver) {
-            Write-Host "Windows Kits Include contents:"
-            if (Test-Path $kitsInc) { Get-ChildItem $kitsInc -Force | Format-Table FullName }
-            throw "Failed to locate IddCx 1.5 headers and x64 iddcxstub.lib after WDK setup."
+          Write-Host "=== Discovered iddcx.h files ==="
+          Get-ChildItem -Path $kitsInc -Filter "iddcx.h" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+          Write-Host "=== Discovered x64 iddcxstub.lib files ==="
+          Get-ChildItem -Path $kitsLib -Filter "iddcxstub.lib" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+          Write-Host "=== Discovered InfVerif files ==="
+          Get-ChildItem -Path $kitsTools -Filter "InfVerif*" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.FullName)" }
+
+          if (-not $wdkInfo) {
+            throw "Could not locate iddcx.h and x64 iddcxstub.lib under $kitsRoot after WDK installation."
           }
 
-          Write-Host "Using WDK WindowsTargetPlatformVersion: $ver"
-          Write-Host "IddCx header: $(Join-Path $kitsInc "$ver\um\iddcx\1.5\iddcx.h")"
-          Write-Host "IddCx x64 lib: $(Join-Path $kitsLib "$ver\um\x64\iddcx\1.5\iddcxstub.lib")"
+          Write-Host "Selected WDK Version : $($wdkInfo.Version)"
+          Write-Host "Selected Header      : $($wdkInfo.HeaderPath)"
+          Write-Host "Selected x64 Lib     : $($wdkInfo.LibPath)"
 
-          # Expose WDK Tools (x64 and x86) so InfVerif.exe can load InfVerif.dll
-          foreach ($baseDir in @((Join-Path $kitsTools $ver), $kitsTools)) {
-            foreach ($arch in @("x64", "x86")) {
-              $toolDir = Join-Path $baseDir $arch
-              if (Test-Path $toolDir) {
-                $toolDir | Out-File -FilePath $env:GITHUB_PATH -Append
-                Write-Host "Added to PATH: $toolDir"
-              }
+          # Locate InfVerif.exe and InfVerif.dll
+          $infVerifExe = Get-ChildItem -Path $kitsTools -Filter "infverif.exe" -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty FullName
+
+          if (-not $infVerifExe) {
+            throw "infverif.exe (x64) not found under $kitsTools"
+          }
+
+          $verToolsRoot = Split-Path (Split-Path $infVerifExe -Parent) -Parent
+          @("x64", "x86") | ForEach-Object {
+            $dir = Join-Path $verToolsRoot $_
+            if (Test-Path $dir) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Append
+              Write-Host "Added to PATH: $dir"
             }
           }
 
-          $infVerifExe = Join-Path $kitsTools "$ver\x64\infverif.exe"
-          if (-not (Test-Path $infVerifExe)) {
-            $infVerifExe = Join-Path $kitsTools "x64\infverif.exe"
-          }
-          if (-not (Test-Path $infVerifExe)) {
-            throw "infverif.exe not found under $kitsTools"
-          }
-
-          "sdk_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sdk_version=$($wdkInfo.Version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "iddcx_inc=$($wdkInfo.IncludeDir)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "iddcx_lib=$($wdkInfo.LibDir)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "kits_root=$kitsRoot" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "infverif_exe=$infVerifExe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
@@ -97,6 +132,8 @@ jobs:
             /p:Configuration=Release `
             /p:Platform=x64 `
             /p:WindowsTargetPlatformVersion=${{ steps.wdk.outputs.sdk_version }} `
+            /p:IddCxIncludeDir="${{ steps.wdk.outputs.iddcx_inc }}" `
+            /p:IddCxLibDir="${{ steps.wdk.outputs.iddcx_lib }}" `
             /p:WDKContentRoot="${{ steps.wdk.outputs.kits_root }}\" `
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
             /m /v:normal
