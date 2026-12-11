@@ -5,18 +5,27 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-windows:
-    runs-on: windows-latest
+    # This image provides the Visual Studio 2022 generator configured below.
+    runs-on: windows-2022
     defaults:
       run:
         shell: pwsh
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - name: Configure CMake (Windows 10 x64)
+      - name: Show build tool versions
+        run: |
+          cmake --version
+          cmake --help | Select-String "Visual Studio 17 2022"
+
+      - name: Configure CMake (Windows x64)
         run: |
           cmake -S windows -B windows/build -G "Visual Studio 17 2022" -A x64
 
@@ -33,7 +42,7 @@ jobs:
           Get-ChildItem dist/windows
 
       - name: Upload Windows Release Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tabextend-windows-x64
           path: dist/windows/
@@ -42,7 +51,9 @@ jobs:
       - name: Dump CMake logs on failure
         if: failure()
         run: |
-          Get-ChildItem -Path windows/build -Recurse -Filter "*.log" | ForEach-Object {
-            Write-Host "=== $($_.FullName) ==="
-            Get-Content $_.FullName -Tail 80
+          if (Test-Path windows/build) {
+            Get-ChildItem -Path windows/build -Recurse -Filter "*.log" | ForEach-Object {
+              Write-Host "=== $($_.FullName) ==="
+              Get-Content $_.FullName -Tail 80
+            }
           }
