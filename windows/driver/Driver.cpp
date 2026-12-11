@@ -154,7 +154,7 @@ NTSTATUS TabExtendParseMonitorDescription(const IDARG_IN_PARSEMONITORDESCRIPTION
     }
     for (UINT i = 0; i < ARRAYSIZE(kSupportedModes); ++i) {
         inArgs->pMonitorModes[i].Size = sizeof(IDDCX_MONITOR_MODE);
-        inArgs->pMonitorModes[i].Origin = IDDCX_MONITOR_MODE_ORIGIN_MONITORDESCRIPTION;
+        inArgs->pMonitorModes[i].Origin = IDDCX_MONITOR_MODE_ORIGIN_MONITORDESCRIPTOR;
         fillDisplayInfoMode(inArgs->pMonitorModes[i].MonitorVideoSignalInfo,
                             kSupportedModes[i].width, kSupportedModes[i].height, kSupportedModes[i].refreshRate);
     }
