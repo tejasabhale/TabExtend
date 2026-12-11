@@ -4,14 +4,17 @@ Class=Display
 ClassGuid={4d36e968-e325-11ce-bfc1-08002be10318}
 Provider=%ManufacturerName%
 CatalogFile=TabExtendIdd.cat
-DriverVer=12/10/2026,1.0.0.0
+DriverVer=12/11/2026,1.0.0.0
 PnpLockdown=1
 
 [Manufacturer]
-%ManufacturerName%=Standard,NTamd64
+%ManufacturerName%=Standard,NTamd64.10.0...17763,NTamd64.10.0...22000
 
-[Standard.NTamd64]
-%DeviceName%=TabExtendIdd_Install, Root\TabExtendIdd
+[Standard.NTamd64.10.0...17763]
+%DeviceName%=TabExtendIdd_Win10, Root\TabExtendIdd
+
+[Standard.NTamd64.10.0...22000]
+%DeviceName%=TabExtendIdd_Win11, Root\TabExtendIdd
 
 [SourceDisksFiles]
 TabExtendIdd.dll=1
@@ -25,25 +28,49 @@ UMDriverCopy=12,UMDF
 [UMDriverCopy]
 TabExtendIdd.dll
 
-[TabExtendIdd_Install.NT]
+; --- Windows 10 (build 17763 - 19045) ---
+[TabExtendIdd_Win10.NT]
 CopyFiles=UMDriverCopy
 
-[TabExtendIdd_Install.NT.HW]
+[TabExtendIdd_Win10.NT.HW]
 AddReg=TabExtendIdd_HW_AddReg
 
-[TabExtendIdd_HW_AddReg]
-HKR,,"UpperFilters",0x00010000,"IndirectKmd"
-HKR,WUDF,"DeviceGroupId",,"TabExtendIddGroup"
-
-[TabExtendIdd_Install.NT.Services]
+[TabExtendIdd_Win10.NT.Services]
 AddService=WUDFRd,0x000001fa,WUDFRD_ServiceInstall
 
-[TabExtendIdd_Install.NT.Wdf]
+[TabExtendIdd_Win10.NT.Wdf]
 UmdfService=TabExtendIdd,TabExtendIdd_Install_Umdf
 UmdfServiceOrder=TabExtendIdd
 UmdfKernelModeClientPolicy=AllowKernelModeClients
 UmdfFileObjectPolicy=AllowNullAndUnknownFileObjects
 UmdfFsContextUsePolicy=CanUseFsContext2
+
+; --- Windows 11+ (build 22000+) ---
+[TabExtendIdd_Win11.NT]
+CopyFiles=UMDriverCopy
+Include=WUDFRD.inf
+Needs=WUDFRD.NT
+
+[TabExtendIdd_Win11.NT.HW]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.HW
+AddReg=TabExtendIdd_HW_AddReg
+
+[TabExtendIdd_Win11.NT.Services]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.Services
+
+[TabExtendIdd_Win11.NT.Wdf]
+UmdfService=TabExtendIdd,TabExtendIdd_Install_Umdf
+UmdfServiceOrder=TabExtendIdd
+UmdfKernelModeClientPolicy=AllowKernelModeClients
+UmdfFileObjectPolicy=AllowNullAndUnknownFileObjects
+UmdfFsContextUsePolicy=CanUseFsContext2
+
+; --- Common Sections ---
+[TabExtendIdd_HW_AddReg]
+HKR,,"UpperFilters",0x00010000,"IndirectKmd"
+HKR,WUDF,"DeviceGroupId",,"TabExtendIddGroup"
 
 [TabExtendIdd_Install_Umdf]
 UmdfLibraryVersion=2.25.0
