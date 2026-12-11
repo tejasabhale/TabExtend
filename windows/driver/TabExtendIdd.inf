@@ -55,7 +55,7 @@ DisplayName=%WudfRdDisplayName%
 ServiceType=1
 StartType=3
 ErrorControl=1
-ServiceBinary=%12%\System32\drivers\WUDFRd.sys
+ServiceBinary=%12%\WUDFRd.sys
 
 [Strings]
 ManufacturerName="TabExtend"

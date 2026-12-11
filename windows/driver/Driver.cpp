@@ -329,21 +329,40 @@ void AdapterContext::controlPipeLoop() {
     while (pipeRunning_.load()) {
         HANDLE pipe = CreateNamedPipeW(
             L"\\\\.\\pipe\\TabExtendIddControl",
-            PIPE_ACCESS_INBOUND,
+            PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
             1, 0, 64, 1000, nullptr);
         if (pipe == INVALID_HANDLE_VALUE) {
             Sleep(500);
             continue;
         }
-        if (ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED) {
+        OVERLAPPED ov{};
+        ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        BOOL connected = ConnectNamedPipe(pipe, &ov);
+        if (!connected && GetLastError() == ERROR_IO_PENDING) {
+            while (pipeRunning_.load()) {
+                DWORD wait = WaitForSingleObject(ov.hEvent, 200);
+                if (wait == WAIT_OBJECT_0) {
+                    connected = TRUE;
+                    break;
+                }
+            }
+        } else if (!connected && GetLastError() == ERROR_PIPE_CONNECTED) {
+            connected = TRUE;
+        }
+
+        if (connected && pipeRunning_.load()) {
             struct Cmd { uint32_t op; int32_t w; int32_t h; int32_t hz; } cmd{};
             DWORD read = 0;
-            if (ReadFile(pipe, &cmd, sizeof(cmd), &read, nullptr) && read == sizeof(cmd)) {
-                if (cmd.op == 1) createAndArriveMonitor(cmd.w, cmd.h, cmd.hz);
-                else if (cmd.op == 2) departMonitor();
+            if (ReadFile(pipe, &cmd, sizeof(cmd), &read, &ov) ||
+                (GetLastError() == ERROR_IO_PENDING && GetOverlappedResult(pipe, &ov, &read, TRUE))) {
+                if (read == sizeof(cmd)) {
+                    if (cmd.op == 1) createAndArriveMonitor(cmd.w, cmd.h, cmd.hz);
+                    else if (cmd.op == 2) departMonitor();
+                }
             }
         }
+        if (ov.hEvent) CloseHandle(ov.hEvent);
         CloseHandle(pipe);
     }
 }
