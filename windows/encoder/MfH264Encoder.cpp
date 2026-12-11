@@ -15,7 +15,7 @@ MfH264Encoder::~MfH264Encoder() {
 
 std::vector<EncoderInfo> MfH264Encoder::enumerateH264Encoders() {
     std::vector<EncoderInfo> list;
-    MFStartup(MF_VERSION);
+    bool mfInit = SUCCEEDED(MFStartup(MF_VERSION));
 
     MFT_REGISTER_TYPE_INFO outType{MFMediaType_Video, MFVideoFormat_H264};
     IMFActivate** activates = nullptr;
@@ -40,6 +40,7 @@ std::vector<EncoderInfo> MfH264Encoder::enumerateH264Encoders() {
         }
         CoTaskMemFree(activates);
     }
+    if (mfInit) MFShutdown();
     return list;
 }
 
@@ -60,6 +61,7 @@ bool MfH264Encoder::initialize(int width, int height, int fps, uint32_t bitrateB
     HRESULT hr = MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, nullptr, &outType, &activates, &count);
     if (FAILED(hr) || count == 0) {
         TE_LOG_ERROR("MF", "No H.264 Media Foundation encoder found");
+        shutdown();
         return false;
     }
 
@@ -71,6 +73,7 @@ bool MfH264Encoder::initialize(int width, int height, int fps, uint32_t bitrateB
             activates[i]->GetUINT32(MF_TRANSFORM_FLAGS_Attribute, &mftFlags);
             bool hw = (mftFlags & MFT_ENUM_FLAG_HARDWARE) != 0;
             if (!preferHardware && hw) {
+                candidate.Reset();
                 activates[i]->ShutdownObject();
                 continue;
             }
@@ -114,13 +117,19 @@ bool MfH264Encoder::initialize(int width, int height, int fps, uint32_t bitrateB
                 break;
             }
             mft_.Reset();
+            candidate.Reset();
+            activates[i]->ShutdownObject();
         }
     }
 
     for (UINT32 i = 0; i < count; ++i) activates[i]->Release();
     CoTaskMemFree(activates);
 
-    return mft_ != nullptr;
+    if (!mft_) {
+        shutdown();
+        return false;
+    }
+    return true;
 }
 
 bool MfH264Encoder::configureTypes(int width, int height, int fps, uint32_t bitrateBps) {

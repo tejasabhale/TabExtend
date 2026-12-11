@@ -28,7 +28,6 @@ jobs:
         run: |
           $kitsRoot = "C:\Program Files (x86)\Windows Kits\10"
           $kitsInc = Join-Path $kitsRoot "Include"
-<<<<<<< HEAD
           $kitsLib = Join-Path $kitsRoot "Lib"
           $kitsTools = Join-Path $kitsRoot "Tools"
 
@@ -41,22 +40,6 @@ jobs:
               } |
               Sort-Object Name -Descending |
               Select-Object -First 1 -ExpandProperty Name
-=======
-
-          function Find-WdkVersion {
-            if (-not (Test-Path $kitsInc)) { return $null }
-
-            # Locate the actual header; it is commonly under Include\<version>\um.
-            $header = Get-ChildItem -Path $kitsInc -Filter "iddcx.h" -Recurse -File -ErrorAction SilentlyContinue |
-              Select-Object -First 1
-
-            if (-not $header) { return $null }
-
-            $relativePath = $header.FullName.Substring($kitsInc.Length).TrimStart("\")
-            $version = $relativePath.Split("\")[0]
-            if ($version -match '^10\.\d+\.\d+\.\d+$') { return $version }
-            return $null
->>>>>>> f17c3479ecad58fbd0b4e7ae48e24a3fa96026b7
           }
 
           $ver = Find-WdkVersion
@@ -76,9 +59,9 @@ jobs:
           }
 
           if (-not $ver) {
-<<<<<<< HEAD
-            Write-Error "Failed to locate IddCx 1.5 headers and x64 iddcxstub.lib after WDK setup."
-            exit 1
+            Write-Host "Windows Kits Include contents:"
+            if (Test-Path $kitsInc) { Get-ChildItem $kitsInc -Force | Format-Table FullName }
+            throw "Failed to locate IddCx 1.5 headers and x64 iddcxstub.lib after WDK setup."
           }
 
           Write-Host "Using WDK WindowsTargetPlatformVersion: $ver"
@@ -86,58 +69,42 @@ jobs:
           Write-Host "IddCx x64 lib: $(Join-Path $kitsLib "$ver\um\x64\iddcx\1.5\iddcxstub.lib")"
 
           # Expose WDK Tools (x64 and x86) so InfVerif.exe can load InfVerif.dll
-          $toolsVerDir = Join-Path $kitsTools $ver
-          if (Test-Path $toolsVerDir) {
-            @("x64", "x86") | ForEach-Object {
-              $p = Join-Path $toolsVerDir $_
-              if (Test-Path $p) {
-                $p | Out-File -FilePath $env:GITHUB_PATH -Append
-                Write-Host "Added to PATH: $p"
+          foreach ($baseDir in @((Join-Path $kitsTools $ver), $kitsTools)) {
+            foreach ($arch in @("x64", "x86")) {
+              $toolDir = Join-Path $baseDir $arch
+              if (Test-Path $toolDir) {
+                $toolDir | Out-File -FilePath $env:GITHUB_PATH -Append
+                Write-Host "Added to PATH: $toolDir"
               }
             }
           }
 
-=======
-            Write-Host "Windows Kits Include directory contents:"
-            if (Test-Path $kitsInc) {
-              Get-ChildItem $kitsInc -Force | Format-Table FullName
-            }
-            throw "Could not find iddcx.h under $kitsInc after WDK setup."
+          $infVerifExe = Join-Path $kitsTools "$ver\x64\infverif.exe"
+          if (-not (Test-Path $infVerifExe)) {
+            $infVerifExe = Join-Path $kitsTools "x64\infverif.exe"
+          }
+          if (-not (Test-Path $infVerifExe)) {
+            throw "infverif.exe not found under $kitsTools"
           }
 
-          $iddcxLibrary = Get-ChildItem -Path (Join-Path $kitsRoot "Lib\$ver") -Filter "iddcxstub.lib" -Recurse -File -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-          if (-not $iddcxLibrary) {
-            Write-Host "Warning: iddcxstub.lib was not found under Lib\$ver; MSBuild will report if the selected kit is incomplete."
-          } else {
-            Write-Host "Found IddCx library: $($iddcxLibrary.FullName)"
-          }
-
-          Write-Host "Using Windows Kit version: $ver"
->>>>>>> f17c3479ecad58fbd0b4e7ae48e24a3fa96026b7
           "sdk_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "kits_root=$kitsRoot" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "infverif_exe=$infVerifExe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Build TabExtendIdd Driver (Release x64, IddCx 1.5)
         run: |
-          $toolsDir = Join-Path "${{ steps.wdk.outputs.kits_root }}" "Tools\${{ steps.wdk.outputs.sdk_version }}\x64"
           msbuild windows/driver/TabExtendIdd.vcxproj `
             /p:Configuration=Release `
             /p:Platform=x64 `
             /p:WindowsTargetPlatformVersion=${{ steps.wdk.outputs.sdk_version }} `
-            /p:InfVerifPath="$toolsDir\infverif.exe" `
+            /p:WDKContentRoot="${{ steps.wdk.outputs.kits_root }}\" `
+            /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
             /m /v:normal
 
       - name: Verify UMDF INF with InfVerif
         run: |
-          $infVerif = Join-Path "${{ steps.wdk.outputs.kits_root }}" "Tools\${{ steps.wdk.outputs.sdk_version }}\x64\infverif.exe"
-          if (Test-Path $infVerif) {
-            & $infVerif /v /u windows/driver/TabExtendIdd.inf
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            Write-Error "infverif.exe not found at $infVerif"
-            exit 1
-          }
+          & "${{ steps.wdk.outputs.infverif_exe }}" /v /u windows/driver/TabExtendIdd.inf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage Driver Package to dist/driver
         run: |
