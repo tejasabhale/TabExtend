@@ -109,9 +109,18 @@ jobs:
             /p:WindowsTargetPlatformVersion=${{ steps.wdk.outputs.sdk_version }} `
             /p:WDKContentRoot="${{ steps.wdk.outputs.kits_root }}\" `
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
-            /p:TestCertificate="${{ steps.cert.outputs.thumbprint }}" `
+            /p:SignMode=TestSign `
             /p:FileDigestAlgorithm=sha256 `
+            /fl /flp:LogFile=windows/driver/msbuild.log;Verbosity=normal `
             /m /v:normal
+
+      - name: Dump MSBuild errors on failure
+        if: failure()
+        run: |
+          if (Test-Path windows/driver/msbuild.log) {
+            Select-String -Path windows/driver/msbuild.log -Pattern "error |SignTool|Inf2Cat|InfVerif" | Select-Object -First 40
+            Get-Content windows/driver/msbuild.log -Tail 80
+          }
 
       - name: Verify Desktop INF with InfVerif
         run: |

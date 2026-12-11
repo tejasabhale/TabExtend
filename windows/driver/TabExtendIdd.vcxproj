@@ -32,6 +32,8 @@
     <UMDF_VERSION_MINOR>25</UMDF_VERSION_MINOR>
     <IDDCX_VERSION_MAJOR>1</IDDCX_VERSION_MAJOR>
     <IDDCX_VERSION_MINOR>4</IDDCX_VERSION_MINOR>
+    <SignMode>TestSign</SignMode>
+    <FileDigestAlgorithm>sha256</FileDigestAlgorithm>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -43,6 +45,9 @@
     <Link>
       <AdditionalDependencies>%(AdditionalDependencies);d3d11.lib;dxgi.lib</AdditionalDependencies>
     </Link>
+    <Inf2Cat>
+      <UseLocalTime>true</UseLocalTime>
+    </Inf2Cat>
     <DriverSign>
       <FileDigestAlgorithm>sha256</FileDigestAlgorithm>
     </DriverSign>
@@ -56,6 +61,9 @@
     <Link>
       <AdditionalDependencies>%(AdditionalDependencies);d3d11.lib;dxgi.lib</AdditionalDependencies>
     </Link>
+    <Inf2Cat>
+      <UseLocalTime>true</UseLocalTime>
+    </Inf2Cat>
     <DriverSign>
       <FileDigestAlgorithm>sha256</FileDigestAlgorithm>
     </DriverSign>
