@@ -84,6 +84,17 @@ jobs:
           "kits_root=$kitsRoot" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "infverif_exe=$infVerifExe" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      - name: Create Ephemeral Test-Signing Certificate for CI
+        id: cert
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=TabExtendTestCI" -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddDays(7)
+          $pfxPath = Join-Path $env:TEMP "TabExtendTestCI.pfx"
+          $pwd = ConvertTo-SecureString -String "TabExtendCI" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+          Import-Certificate -FilePath (Export-Certificate -Cert $cert -FilePath "$env:TEMP\TabExtendTestCI.cer").FullName -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
+          Write-Host "Created CI test certificate thumbprint: $($cert.Thumbprint)"
+          "thumbprint=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Build TabExtendIdd Driver (Release x64, UMDF 2.25, IddCx 1.4)
         run: |
           msbuild windows/driver/TabExtendIdd.vcxproj `
@@ -92,6 +103,7 @@ jobs:
             /p:WindowsTargetPlatformVersion=${{ steps.wdk.outputs.sdk_version }} `
             /p:WDKContentRoot="${{ steps.wdk.outputs.kits_root }}\" `
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
+            /p:TestCertificate="${{ steps.cert.outputs.thumbprint }}" `
             /m /v:normal
 
       - name: Verify Desktop INF with InfVerif
