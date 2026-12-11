@@ -5,16 +5,20 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-driver:
-    runs-on: windows-latest
+    # Use the Visual Studio 2022 runner for the WDK UMDF toolset.
+    runs-on: windows-2022
     defaults:
       run:
         shell: pwsh
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up MSBuild
         uses: microsoft/setup-msbuild@v2
@@ -22,31 +26,57 @@ jobs:
       - name: Install Windows Driver Kit (WDK) if missing
         id: wdk
         run: |
-          $kitsInc = "C:\Program Files (x86)\Windows Kits\10\Include"
+          $kitsRoot = "C:\Program Files (x86)\Windows Kits\10"
+          $kitsInc = Join-Path $kitsRoot "Include"
+
           function Find-WdkVersion {
             if (-not (Test-Path $kitsInc)) { return $null }
-            return Get-ChildItem $kitsInc -Directory |
-              Where-Object { Test-Path (Join-Path $_.FullName "um\iddcx\1.5\iddcx.h") } |
-              Sort-Object Name -Descending |
-              Select-Object -First 1 -ExpandProperty Name
+
+            # Locate the actual header; it is commonly under Include\<version>\um.
+            $header = Get-ChildItem -Path $kitsInc -Filter "iddcx.h" -Recurse -File -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+
+            if (-not $header) { return $null }
+
+            $relativePath = $header.FullName.Substring($kitsInc.Length).TrimStart("\")
+            $version = $relativePath.Split("\")[0]
+            if ($version -match '^10\.\d+\.\d+\.\d+$') { return $version }
+            return $null
           }
 
           $ver = Find-WdkVersion
           if (-not $ver) {
             Write-Host "Downloading WDK installer..."
             $wdkUrl = "https://go.microsoft.com/fwlink/?linkid=2249371"
-            $installer = "$env:TEMP\wdksetup.exe"
+            $installer = Join-Path $env:TEMP "wdksetup.exe"
             Invoke-WebRequest -Uri $wdkUrl -OutFile $installer
-            $proc = Start-Process -FilePath $installer -ArgumentList "/features", "OptionId.WindowsDriverKitComplete", "/q", "/norestart" -Wait -PassThru
+
+            $proc = Start-Process -FilePath $installer -ArgumentList @("/features", "OptionId.WindowsDriverKitComplete", "/q", "/norestart") -Wait -PassThru
             Write-Host "WDK installer exited with code $($proc.ExitCode)"
+            if ($proc.ExitCode -ne 0) {
+              throw "WDK installer failed with exit code $($proc.ExitCode)."
+            }
+
             $ver = Find-WdkVersion
           }
 
           if (-not $ver) {
-            Write-Error "Failed to locate IddCx 1.5 headers after WDK setup."
-            exit 1
+            Write-Host "Windows Kits Include directory contents:"
+            if (Test-Path $kitsInc) {
+              Get-ChildItem $kitsInc -Force | Format-Table FullName
+            }
+            throw "Could not find iddcx.h under $kitsInc after WDK setup."
           }
-          Write-Host "Using WDK WindowsTargetPlatformVersion: $ver"
+
+          $iddcxLibrary = Get-ChildItem -Path (Join-Path $kitsRoot "Lib\$ver") -Filter "iddcxstub.lib" -Recurse -File -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $iddcxLibrary) {
+            Write-Host "Warning: iddcxstub.lib was not found under Lib\$ver; MSBuild will report if the selected kit is incomplete."
+          } else {
+            Write-Host "Found IddCx library: $($iddcxLibrary.FullName)"
+          }
+
+          Write-Host "Using Windows Kit version: $ver"
           "sdk_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Build TabExtendIdd Driver (Release x64, IddCx 1.5)
@@ -67,7 +97,7 @@ jobs:
           Get-ChildItem dist/driver
 
       - name: Upload Driver Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: tabextend-driver-iddcx15-x64
           path: dist/driver/
