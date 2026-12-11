@@ -52,3 +52,14 @@ target_link_libraries(TabExtend PRIVATE
     comctl32
     shell32
 )
+
+add_executable(TabExtendDriverSetup
+    driver_setup/TabExtendDriverSetup.cpp
+)
+
+target_link_libraries(TabExtendDriverSetup PRIVATE
+    setupapi
+    newdev
+    wintrust
+    crypt32
+)

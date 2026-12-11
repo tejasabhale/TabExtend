@@ -8,6 +8,20 @@
 namespace tabextend {
 
 bool AdbManager::locateAdb() {
+    // 0. Check bundled adb.exe next to TabExtend.exe or under <exe_dir>\tools\adb.exe
+    wchar_t exePath[MAX_PATH]{};
+    if (GetModuleFileNameW(nullptr, exePath, MAX_PATH) > 0) {
+        std::filesystem::path exeDir = std::filesystem::path(exePath).parent_path();
+        for (const auto& rel : {std::filesystem::path("adb.exe"), std::filesystem::path("tools") / "adb.exe"}) {
+            std::filesystem::path bundled = exeDir / rel;
+            if (std::filesystem::exists(bundled)) {
+                adbPath_ = bundled.u8string();
+                TE_LOG_INFO("ADB", "Found bundled adb.exe: " + adbPath_);
+                return true;
+            }
+        }
+    }
+
     // 1. Check PATH via SearchPathW
     wchar_t buf[MAX_PATH]{};
     if (SearchPathW(nullptr, L"adb.exe", nullptr, MAX_PATH, buf, nullptr) > 0) {

@@ -12,6 +12,8 @@ dist/android/*
 !dist/android/.gitkeep
 dist/driver/*
 !dist/driver/.gitkeep
+dist/staging/
+dist/release/
 
 # Compiled / intermediate artifacts
 *.obj

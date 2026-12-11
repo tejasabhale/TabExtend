@@ -50,6 +50,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Tc
 
     private volatile ReceiverState state = ReceiverState.WAITING;
     private volatile boolean surfaceReady = false;
+    private Protocol.VideoConfig pendingConfig = null;
     private boolean hudVisible = false;
     private int streamWidth = 0;
     private int streamHeight = 0;
@@ -158,6 +159,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Tc
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         surfaceReady = true;
+        if (pendingConfig != null && decoder != null) {
+            boolean ok = decoder.prepare(holder.getSurface(),
+                    pendingConfig.width, pendingConfig.height, pendingConfig.csd);
+            if (ok) {
+                updateState(ReceiverState.RECEIVING, getString(R.string.state_receiving), "");
+            }
+        }
     }
 
     @Override
@@ -199,11 +207,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Tc
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
+                pendingConfig = config;
                 streamWidth = config.width;
                 streamHeight = config.height;
                 fitSurfaceAspectRatio(config.width, config.height);
                 if (surfaceReady) {
-                    boolean ok = decoder.configure(surfaceView.getHolder().getSurface(),
+                    boolean ok = decoder.prepare(surfaceView.getHolder().getSurface(),
                             config.width, config.height, config.csd);
                     if (ok) {
                         updateState(ReceiverState.RECEIVING, getString(R.string.state_receiving), "");
@@ -225,6 +234,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Tc
         mainHandler.post(new Runnable() {
             @Override
             public void run() {
+                pendingConfig = null;
                 if (decoder != null) decoder.release();
                 updateState(ReceiverState.RECONNECTING, getString(R.string.state_reconnecting), reason);
             }

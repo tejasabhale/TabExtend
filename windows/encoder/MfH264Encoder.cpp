@@ -171,6 +171,24 @@ void MfH264Encoder::requestKeyframe() {
     }
 }
 
+std::vector<uint8_t> MfH264Encoder::getCodecConfigData() const {
+    std::vector<uint8_t> csd;
+    if (!mft_) return csd;
+    ComPtr<IMFMediaType> curType;
+    if (SUCCEEDED(mft_->GetOutputCurrentType(outputStreamId_, &curType)) && curType) {
+        UINT32 blobLen = 0;
+        if (SUCCEEDED(curType->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &blobLen)) && blobLen > 0) {
+            csd.resize(blobLen);
+            if (FAILED(curType->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, csd.data(), blobLen, &blobLen))) {
+                csd.clear();
+            } else {
+                csd.resize(blobLen);
+            }
+        }
+    }
+    return csd;
+}
+
 bool MfH264Encoder::encodeFrameNV12(const uint8_t* nv12Data, size_t dataSize, uint64_t timestampUs,
                                     std::vector<uint8_t>& outAnnexB, bool& outIsKeyframe) {
     outAnnexB.clear();

@@ -127,7 +127,9 @@ bool StreamController::startStreaming() {
     vcfg.profile = 66;
     vcfg.bitrateBps = settings_.bitrateBps;
     vcfg.rotation = static_cast<uint16_t>(settings_.rotation);
+    vcfg.csd = encoder_.getCodecConfigData();
     tcp_.sendVideoConfig(vcfg);
+    encoder_.requestKeyframe();
 
     {
         std::lock_guard<std::mutex> lock(statusMutex_);

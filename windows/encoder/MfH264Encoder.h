@@ -30,6 +30,7 @@ public:
                          std::vector<uint8_t>& outAnnexB, bool& outIsKeyframe);
 
     void requestKeyframe();
+    std::vector<uint8_t> getCodecConfigData() const;
     std::wstring activeEncoderName() const { return activeName_; }
     bool isHardware() const { return isHardware_; }
 

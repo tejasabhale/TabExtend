@@ -9,7 +9,15 @@ TabExtend turns an Android 4.1.2+ (API 16+) tablet into a secondary extended mon
 - `scripts/` — PowerShell environment, ADB device/port-forward, and build scripts.
 - `docs/` — Architecture, setup, driver installation/rollback, and troubleshooting guides.
 
-## Cloud Build via GitHub Actions (Recommended — Zero Local SDKs Required)
+## Two-File Production Distribution (`TabExtendSetup.exe` + `TabExtend.apk`)
+For end users, [release-package.yml](.github/workflows/release-package.yml) produces two standalone packages:
+1. **`TabExtendSetup.exe`** (built from `installer/TabExtend.iss`):
+   - Bundles `TabExtend.exe`, `TabExtendDriverSetup.exe`, bundled Google ADB (`adb.exe`, `AdbWinApi.dll`, `AdbWinUsbApi.dll`), and the Microsoft production-signed `TabExtendIdd` driver package.
+   - Enforces administrator UAC, Windows 10 1809+/19045+ x64 check, `WinVerifyTrust` production signature validation (refusing test-signed or unsigned drivers), PnPUtil + SetupAPI `Root\TabExtendIdd` install/upgrade, and clean OEM INF uninstall.
+   - **Production Signing Gate**: Requires GitHub Secret `PROD_DRIVER_PACKAGE_BASE64` (a ZIP containing Microsoft Partner Center WHQL/Attestation-signed `TabExtendIdd.dll`, `TabExtendIdd.inf`, and `TabExtendIdd.cat`). If this secret is missing, `windows-installer-release` intentionally blocks rather than publishing a test-signed driver.
+2. **`TabExtend.apk`** (API 16+ pure Java, `MediaCodec` H.264 Annex-B SPS/PPS extraction + `SurfaceView`).
+
+## Cloud Build via GitHub Actions (Development)
 All three binaries (`TabExtend.exe`, Android `.apk`, and `TabExtendIdd.dll`/`.inf` driver package) are built automatically in the cloud on GitHub Actions on every push to `main` or via manual `workflow_dispatch`:
 
 - `.github/workflows/build-windows.yml` — `windows-latest` runner, builds `TabExtend.exe` (Release x64) -> artifact `tabextend-windows-x64` (`dist/windows/`).
