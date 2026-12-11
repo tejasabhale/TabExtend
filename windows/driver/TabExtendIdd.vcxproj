@@ -72,6 +72,7 @@
     <ClInclude Include="Driver.h" />
     <ClCompile Include="Driver.cpp" />
     <Inf Include="TabExtendIdd.inf" />
+    <FilesToPackage Include="$(TargetPath)" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -111,7 +111,7 @@ jobs:
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
             /p:SignMode=TestSign `
             /p:FileDigestAlgorithm=sha256 `
-            /fl /flp:LogFile=windows/driver/msbuild.log;Verbosity=normal `
+            /fl "/flp:LogFile=windows/driver/msbuild.log;Verbosity=normal" `
             /m /v:normal
 
       - name: Dump MSBuild errors on failure
@@ -124,14 +124,21 @@ jobs:
 
       - name: Verify Desktop INF with InfVerif
         run: |
-          & "${{ steps.wdk.outputs.infverif_exe }}" /v /h windows/driver/TabExtendIdd.inf
+          $stampedInf = "windows/driver/x64/Release/TabExtendIdd/TabExtendIdd.inf"
+          if (-not (Test-Path $stampedInf)) { $stampedInf = "windows/driver/TabExtendIdd.inf" }
+          & "${{ steps.wdk.outputs.infverif_exe }}" /v /h $stampedInf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage Driver Package to dist/driver
         run: |
           New-Item -ItemType Directory -Force -Path dist/driver | Out-Null
-          Get-ChildItem -Path windows/driver -Recurse -Include *.dll,*.inf,*.cat | ForEach-Object {
-            Copy-Item $_.FullName -Destination dist/driver/ -Force
+          $pkgDir = "windows/driver/x64/Release/TabExtendIdd"
+          if (Test-Path $pkgDir) {
+            Copy-Item "$pkgDir/*" -Destination dist/driver/ -Force
+          } else {
+            Get-ChildItem -Path windows/driver/x64/Release -Include *.dll,*.inf,*.cat,*.cer -File | ForEach-Object {
+              Copy-Item $_.FullName -Destination dist/driver/ -Force
+            }
           }
           Copy-Item "docs/driver-installation.md" "dist/driver/driver-installation.md" -Force
           Get-ChildItem dist/driver
