@@ -94,9 +94,9 @@ jobs:
             /p:InfVerifPath="${{ steps.wdk.outputs.infverif_exe }}" `
             /m /v:normal
 
-      - name: Verify UMDF INF with InfVerif
+      - name: Verify Desktop INF with InfVerif
         run: |
-          & "${{ steps.wdk.outputs.infverif_exe }}" /v /u windows/driver/TabExtendIdd.inf
+          & "${{ steps.wdk.outputs.infverif_exe }}" /v /h windows/driver/TabExtendIdd.inf
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage Driver Package to dist/driver
@@ -107,10 +107,15 @@ jobs:
           }
           Copy-Item "docs/driver-installation.md" "dist/driver/driver-installation.md" -Force
           Get-ChildItem dist/driver
+          foreach ($req in @("TabExtendIdd.dll", "TabExtendIdd.inf", "TabExtendIdd.cat")) {
+            if (-not (Test-Path (Join-Path "dist/driver" $req))) {
+              throw "Missing required driver package file in dist/driver: $req"
+            }
+          }
 
       - name: Upload Driver Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: tabextend-driver-iddcx15-x64
+          name: tabextend-driver-iddcx14-x64
           path: dist/driver/
           if-no-files-found: error

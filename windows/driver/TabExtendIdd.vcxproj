@@ -43,6 +43,9 @@
     <Link>
       <AdditionalDependencies>%(AdditionalDependencies);d3d11.lib;dxgi.lib</AdditionalDependencies>
     </Link>
+    <DriverSign>
+      <FileDigestAlgorithm>sha256</FileDigestAlgorithm>
+    </DriverSign>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Driver.h" />
