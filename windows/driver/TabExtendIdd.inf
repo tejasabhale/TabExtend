@@ -46,9 +46,9 @@ UmdfFileObjectPolicy=AllowNullAndUnknownFileObjects
 UmdfFsContextUsePolicy=CanUseFsContext2
 
 [TabExtendIdd_Install_Umdf]
-UmdfLibraryVersion=2.15.0
+UmdfLibraryVersion=2.25.0
 ServiceBinary=%12%\UMDF\TabExtendIdd.dll
-UmdfExtensions=IddCx0105
+UmdfExtensions=IddCx0104
 
 [WUDFRD_ServiceInstall]
 DisplayName=%WudfRdDisplayName%

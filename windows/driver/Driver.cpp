@@ -1,5 +1,6 @@
 #include "Driver.h"
-#include <vector>
+#include <mutex>
+#include <unordered_map>
 
 using namespace tabextend::driver;
 
@@ -34,6 +35,9 @@ constexpr BYTE kDefaultEdid[128] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x8F
 };
 
+std::mutex g_adapterMapMutex;
+std::unordered_map<IDDCX_ADAPTER, AdapterContext*> g_adapterMap;
+
 void fillDisplayInfoMode(DISPLAYCONFIG_VIDEO_SIGNAL_INFO& mode, DWORD w, DWORD h, DWORD hz) {
     mode.pixelRate = static_cast<UINT64>(w) * h * hz;
     mode.hSyncFreq.Numerator = hz * h;
@@ -44,7 +48,7 @@ void fillDisplayInfoMode(DISPLAYCONFIG_VIDEO_SIGNAL_INFO& mode, DWORD w, DWORD h
     mode.activeSize.cy = h;
     mode.totalSize.cx = w;
     mode.totalSize.cy = h;
-    mode.videoStandard = D3DKMDT_VSS_OTHER;
+    mode.videoStandard = 255; // D3DKMDT_VSS_OTHER
     mode.scanLineOrdering = DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
 }
 
@@ -56,10 +60,11 @@ WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(WdfAdapterWrapper, GetAdapterWrapper)
 struct WdfMonitorWrapper { VirtualMonitorContext* ctx; };
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(WdfMonitorWrapper, GetMonitorWrapper)
 
-// --- IddCx Callbacks (IddCx 1.5 compatible) ---
+// --- IddCx Callbacks (IddCx 1.4 baseline, compatible with Windows 10 19045) ---
 
 EVT_WDF_DRIVER_DEVICE_ADD TabExtendDeviceAdd;
 EVT_WDF_DEVICE_D0_ENTRY TabExtendDeviceD0Entry;
+EVT_WDF_OBJECT_CONTEXT_CLEANUP TabExtendDeviceCleanup;
 EVT_IDD_CX_ADAPTER_INIT_FINISHED TabExtendAdapterInitFinished;
 EVT_IDD_CX_ADAPTER_COMMIT_MODES TabExtendAdapterCommitModes;
 EVT_IDD_CX_PARSE_MONITOR_DESCRIPTION TabExtendParseMonitorDescription;
@@ -95,6 +100,8 @@ NTSTATUS TabExtendDeviceAdd(WDFDRIVER, PWDFDEVICE_INIT deviceInit) {
 
     WDF_OBJECT_ATTRIBUTES attrs;
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attrs, WdfAdapterWrapper);
+    attrs.EvtCleanupCallback = TabExtendDeviceCleanup;
+
     WDFDEVICE device = nullptr;
     status = WdfDeviceCreate(&deviceInit, &attrs, &device);
     if (!NT_SUCCESS(status)) return status;
@@ -106,6 +113,14 @@ NTSTATUS TabExtendDeviceAdd(WDFDRIVER, PWDFDEVICE_INIT deviceInit) {
     return STATUS_SUCCESS;
 }
 
+void TabExtendDeviceCleanup(WDFOBJECT object) {
+    auto* wrapper = GetAdapterWrapper(static_cast<WDFDEVICE>(object));
+    if (wrapper && wrapper->ctx) {
+        delete wrapper->ctx;
+        wrapper->ctx = nullptr;
+    }
+}
+
 NTSTATUS TabExtendDeviceD0Entry(WDFDEVICE device, WDF_POWER_DEVICE_STATE) {
     GetAdapterWrapper(device)->ctx->initAdapter();
     return STATUS_SUCCESS;
@@ -113,8 +128,17 @@ NTSTATUS TabExtendDeviceD0Entry(WDFDEVICE device, WDF_POWER_DEVICE_STATE) {
 
 NTSTATUS TabExtendAdapterInitFinished(IDDCX_ADAPTER adapter, const IDARG_IN_ADAPTER_INIT_FINISHED* args) {
     if (!NT_SUCCESS(args->AdapterInitStatus)) return STATUS_SUCCESS;
-    WDFDEVICE device = IddCxAdapterGetWdfDevice(adapter);
-    GetAdapterWrapper(device)->ctx->finishInit(adapter);
+    AdapterContext* ctx = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_adapterMapMutex);
+        auto it = g_adapterMap.find(adapter);
+        if (it != g_adapterMap.end()) {
+            ctx = it->second;
+        }
+    }
+    if (ctx) {
+        ctx->finishInit(adapter);
+    }
     return STATUS_SUCCESS;
 }
 
@@ -241,9 +265,10 @@ void VirtualMonitorContext::swapChainLoop() {
 
         IDARG_OUT_RELEASEANDACQUIREBUFFER buf{};
         HRESULT hr = IddCxSwapChainReleaseAndAcquireBuffer(swapChain_, &buf);
+        if (hr == E_PENDING) {
+            continue;
+        }
         if (SUCCEEDED(hr)) {
-            // DWM composites directly onto this swapchain; DXGI Desktop Duplication captures it.
-            // Release immediately so DWM is never stalled.
             IddCxSwapChainFinishedProcessingFrame(swapChain_);
         }
     }
@@ -257,6 +282,10 @@ AdapterContext::~AdapterContext() {
     pipeRunning_.store(false);
     if (pipeThread_.joinable()) pipeThread_.join();
     departMonitor();
+    if (adapter_) {
+        std::lock_guard<std::mutex> lock(g_adapterMapMutex);
+        g_adapterMap.erase(adapter_);
+    }
 }
 
 void AdapterContext::initAdapter() {
@@ -276,17 +305,23 @@ void AdapterContext::initAdapter() {
     init.pCaps = &caps;
 
     IDARG_OUT_ADAPTER_INIT out{};
-    IddCxAdapterInitAsync(&init, &out);
+    if (NT_SUCCESS(IddCxAdapterInitAsync(&init, &out)) && out.AdapterObject) {
+        std::lock_guard<std::mutex> lock(g_adapterMapMutex);
+        g_adapterMap[out.AdapterObject] = this;
+        adapter_ = out.AdapterObject;
+    }
 }
 
 void AdapterContext::finishInit(IDDCX_ADAPTER adapter) {
     adapter_ = adapter;
-    pipeRunning_.store(true);
-    pipeThread_ = std::thread(&AdapterContext::controlPipeLoop, this);
+    if (!pipeRunning_.load()) {
+        pipeRunning_.store(true);
+        pipeThread_ = std::thread(&AdapterContext::controlPipeLoop, this);
+    }
 }
 
 NTSTATUS AdapterContext::createAndArriveMonitor(DWORD, DWORD, DWORD) {
-    if (monitor_) return STATUS_SUCCESS;
+    if (monitor_ || !adapter_) return STATUS_SUCCESS;
 
     IDDCX_MONITOR_INFO info{};
     info.Size = sizeof(info);
