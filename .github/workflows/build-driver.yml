@@ -93,8 +93,9 @@ jobs:
           $pwd = ConvertTo-SecureString -String "TabExtendCI" -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
           Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
-          # WDK TestSign looks in PrivateCertStore by default
-          Import-PfxCertificate -FilePath $pfxPath -Password $pwd -CertStoreLocation "Cert:\CurrentUser\PrivateCertStore" | Out-Null
+          # certutil creates PrivateCertStore if it does not exist yet
+          certutil -user -f -p "TabExtendCI" -importpfx PrivateCertStore $pfxPath
+          if ($LASTEXITCODE -ne 0) { throw "certutil PrivateCertStore import failed" }
           Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\LocalMachine\Root" | Out-Null
           Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\LocalMachine\TrustedPublisher" | Out-Null
           Write-Host "Created CI test certificate thumbprint: $($cert.Thumbprint)"
